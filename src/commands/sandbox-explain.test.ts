@@ -205,6 +205,24 @@ describe("sandbox explain command", () => {
     mockCfg = config({ mode: "off" }, { main: {} });
     await expect(explain({ agent })).rejects.toMatchObject({ message, name });
   });
+  it("rejects a qualified session for an unconfigured agent", async () => {
+    const storePath = path.join(sessionDirs.make(), "sessions.json");
+    mockCfg = config(
+      { mode: "off", scope: "agent" },
+      { main: { workspace } },
+      { session: { store: storePath } },
+    );
+    await expect(explain({ session: "agent:ops:history1" })).rejects.toMatchObject({
+      message: 'Unknown agent id "ops". Run openclaw agents list to see configured agents.',
+      name: "Error",
+    });
+    const result = await explain({ session: "agent:main:history1" });
+    expect(result).toMatchObject({
+      agentId: "main",
+      sessionKey: "agent:main:history1",
+      sandbox: { mode: "off", scope: "agent" },
+    });
+  });
   it("reads a missing session without creating or registering an agent database", async () => {
     await withOpenClawTestState({ label: "sandbox-explain-readonly" }, async (state) => {
       const agentDatabasePath = path.join(state.agentDir("readonly"), "openclaw-agent.sqlite");

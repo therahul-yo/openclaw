@@ -22,6 +22,20 @@ export const MAX_MATERIALIZED_ARCHIVE_BATCH_BYTES = 256 * 1024 * 1024;
 const MAX_REGISTERED_ARCHIVE_SESSION_ID_BYTES = 96;
 const WINDOWS_DEVICE_NAME = /^(?:con|prn|aux|nul|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/iu;
 
+/**
+ * Short sibling temporary path for transcript archive staging. The final
+ * archive basename can exceed 100 bytes, so embedding it in the temporary
+ * name (plus a UUID) overflows filesystems whose per-component limit is
+ * below 255 bytes (e.g. eCryptfs at 143) even though the final name fits.
+ * The dot prefix also keeps staging files out of archive prefix scans.
+ */
+export function sqliteArchiveTemporaryPath(
+  archiveDirectory: string,
+  suffix: ".tmp" | ".stage" | ".jsonl-stage",
+): string {
+  return path.join(archiveDirectory, `.openclaw-archive-${randomUUID()}${suffix}`);
+}
+
 export function trackSqliteArchiveTemporaryFile(filePath: string, retained: boolean): void {
   const message = { type: "archive-temporary-file", filePath, retained };
   if (workerData?.type === "sqlite-transcript-archive-v2") {
@@ -182,7 +196,7 @@ export function writeTranscriptArchive(params: {
     if (fs.existsSync(archivePath)) {
       continue;
     }
-    const tempPath = `${archivePath}.${randomUUID()}.tmp`;
+    const tempPath = sqliteArchiveTemporaryPath(params.archiveDirectory, ".tmp");
     try {
       writeDurableFileExclusive(tempPath, encoded.bytes);
       fs.renameSync(tempPath, archivePath);
@@ -244,7 +258,7 @@ export function publishEncodedSessionTranscriptArchive(params: {
     return archivePath;
   }
 
-  const tempPath = `${archivePath}.${randomUUID()}.tmp`;
+  const tempPath = sqliteArchiveTemporaryPath(archiveDirectory, ".tmp");
   trackSqliteArchiveTemporaryFile(tempPath, true);
   writeDurableFileExclusive(tempPath, Buffer.from(params.bytes));
   try {

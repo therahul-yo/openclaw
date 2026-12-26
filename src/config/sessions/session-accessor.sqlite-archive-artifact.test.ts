@@ -8,6 +8,7 @@ import {
   publishEncodedSessionTranscriptArchive,
   resolveRegisteredSqliteTranscriptArchiveName,
   resolveSqliteTranscriptArchivePath,
+  sqliteArchiveTemporaryPath,
   writeTranscriptArchive,
 } from "./session-accessor.sqlite-archive-artifact.js";
 
@@ -133,6 +134,36 @@ describe("encoded transcript archive publication", () => {
       expect(fs.readdirSync(input.archiveDirectory)).toEqual([input.archiveName]);
     },
   );
+
+it("stages publication through a short sibling temporary name", () => {
+    // Final archive names run ~112 bytes; embedding one in the temporary
+    // name overflowed the 143-byte component limit on eCryptfs (#233493).
+    const input = archiveInput();
+    const longName = `${"s".repeat(96)}.jsonl.deleted.2026-12-19T02-08-21.205Z.generation.zst`;
+    expect(Buffer.byteLength(longName)).toBeGreaterThan(112);
+    const originalOpen = fs.openSync;
+    let tempPath = "";
+    vi.spyOn(fs, "openSync").mockImplementationOnce((filePath, flags, mode) => {
+      tempPath = filePath.toString();
+      return originalOpen(filePath, flags, mode);
+    });
+
+    publishEncodedSessionTranscriptArchive({ ...input, archiveName: longName });
+
+    expect(path.dirname(tempPath)).toBe(input.archiveDirectory);
+    expect(Buffer.byteLength(path.basename(tempPath))).toBeLessThanOrEqual(64);
+    expect(path.basename(tempPath).endsWith(".tmp")).toBe(true);
+    expect(fs.readdirSync(input.archiveDirectory)).toEqual([longName]);
+  });
+
+  it("keeps every staging suffix within a short component budget", () => {
+    for (const suffix of [".tmp", ".stage", ".jsonl-stage"] as const) {
+      const staged = sqliteArchiveTemporaryPath("/archives", suffix);
+      expect(path.dirname(staged)).toBe("/archives");
+      expect(path.basename(staged).endsWith(suffix)).toBe(true);
+      expect(Buffer.byteLength(path.basename(staged))).toBeLessThanOrEqual(64);
+    }
+  });
 
   it("preserves a colliding temporary file that it did not create", () => {
     const input = archiveInput();
